@@ -1,24 +1,41 @@
 import { useState, useEffect, useContext } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppContext } from '../context/AppContext'
+import SmartImage from '../components/SmartImage'
+import CheckoutModal from '../components/CheckoutModal'
+import SellerAnalytics from '../components/SellerAnalytics'
+import { FeaturedRibbon, VerifiedBadge } from '../components/ListingBadges'
+import { PRICING, formatINR } from '../utils/monetization'
 
 const Profile = () => {
   const navigate = useNavigate()
   const {
-    currentUser, logout, listings,
-    getSavedListingsData, updateListing, deleteListing, unsaveListing
+    currentUser, logout, listings, loading,
+    getSavedListingsData, updateListing, deleteListing, unsaveListing,
+    orders, isPro, setIsPro, isVerified, isBoosted, boostDaysLeft, boostListing, verifyListing
   } = useContext(AppContext)
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const [activeTab, setActiveTab] = useState('listings')
   const [showSoldModal, setShowSoldModal] = useState(false)
   const [selectedListing, setSelectedListing] = useState(null)
   const [soldQuantity, setSoldQuantity] = useState('')
   const [timeLeft, setTimeLeft] = useState({})
+  const [checkout, setCheckout] = useState(null) // { type: 'boost' | 'verify' | 'pro', listing? }
+
+  // Arriving from the pricing page with ?upgrade=pro opens the Seller Pro checkout
+  useEffect(() => {
+    if (searchParams.get('upgrade') === 'pro' && currentUser) {
+      setActiveTab('analytics')
+      if (!isPro) setCheckout({ type: 'pro' })
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, currentUser]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Redirect to login if not logged in
   useEffect(() => {
-    if (!currentUser) navigate('/login')
-  }, [currentUser, navigate])
+    if (!loading && !currentUser) navigate('/login')
+  }, [currentUser, loading, navigate])
 
   // Calculate time left for active listings
   useEffect(() => {
@@ -124,13 +141,16 @@ const Profile = () => {
         {/* Tabs */}
         <div className="bg-white rounded-lg shadow-md overflow-hidden mb-6">
           <div className="flex border-b">
-            {['listings', 'saved'].map(tab => (
+            {['listings', 'analytics', 'orders', 'saved'].map(tab => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`flex-1 py-4 font-medium capitalize transition-colors ${activeTab === tab ? 'text-primary border-b-2 border-primary' : 'text-gray-600 hover:text-gray-900'}`}
+                className={`flex-1 py-4 text-sm sm:text-base font-medium capitalize transition-colors ${activeTab === tab ? 'text-primary border-b-2 border-primary' : 'text-gray-600 hover:text-gray-900'}`}
               >
-                {tab === 'listings' ? `My Listings (${myListings.length})` : `Saved (${savedListingsDetails.length})`}
+                {tab === 'listings' ? `My Listings (${myListings.length})`
+                  : tab === 'analytics' ? 'Analytics'
+                  : tab === 'orders' ? `Orders (${orders.length})`
+                  : `Saved (${savedListingsDetails.length})`}
               </button>
             ))}
           </div>
@@ -156,11 +176,10 @@ const Profile = () => {
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {myListings.map(listing => (
                       <div key={listing.id} className="border rounded-lg overflow-hidden">
-                        <img
-                          src={listing.photos?.[0] || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=400'}
-                          alt={listing.title}
-                          className="w-full h-40 object-cover"
-                        />
+                        <div className="relative">
+                          <SmartImage listing={listing} className="w-full h-40 object-cover" />
+                          {isBoosted(listing) && <FeaturedRibbon className="absolute top-2 left-2" />}
+                        </div>
                         <div className="p-4">
                           <h3 className="font-semibold text-gray-900 mb-1">{listing.title}</h3>
                           <p className="text-sm text-gray-600 mb-2">{listing.materialType}</p>
@@ -170,6 +189,31 @@ const Profile = () => {
                               {listing.status?.charAt(0).toUpperCase() + listing.status?.slice(1)}
                             </span>
                           </div>
+                          {isVerified(listing) && <div className="mb-2"><VerifiedBadge /></div>}
+                          {listing.status === 'active' && (
+                            <div className="mb-3 space-y-2">
+                              {isBoosted(listing) ? (
+                                <p className="rounded bg-orange-50 px-2 py-1.5 text-center text-xs font-semibold text-orange-700">
+                                  ⭐ Featured · {boostDaysLeft(listing)}d left
+                                </p>
+                              ) : (
+                                <button
+                                  onClick={() => setCheckout({ type: 'boost', listing })}
+                                  className="w-full rounded bg-orange-500 px-2 py-1.5 text-xs font-bold text-white hover:bg-orange-600"
+                                >
+                                  🚀 Boost this listing – {formatINR(PRICING.featuredPrice)}
+                                </button>
+                              )}
+                              {!isVerified(listing) && (
+                                <button
+                                  onClick={() => setCheckout({ type: 'verify', listing })}
+                                  className="w-full rounded border border-green-600 px-2 py-1.5 text-xs font-semibold text-green-700 hover:bg-green-50"
+                                >
+                                  🛡 Get ReStack Verified – {formatINR(PRICING.verifiedPrice)}
+                                </button>
+                              )}
+                            </div>
+                          )}
                           {listing.status === 'active' && timeLeft[listing.id] && (
                             <p className="text-xs text-orange-600 mb-3">
                               ⏱ Expires in {timeLeft[listing.id].days}d {timeLeft[listing.id].hours}h
@@ -199,6 +243,48 @@ const Profile = () => {
               </div>
             )}
 
+            {/* Analytics Tab */}
+            {activeTab === 'analytics' && (
+              <SellerAnalytics
+                listings={myListings}
+                isPro={isPro}
+                onUpgrade={() => setCheckout({ type: 'pro' })}
+              />
+            )}
+
+            {/* Orders Tab */}
+            {activeTab === 'orders' && (
+              <div>
+                {orders.length === 0 ? (
+                  <div className="text-center py-12">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-2">No orders yet</h3>
+                    <p className="text-gray-600 mb-4">Orders placed with Secure Pay appear here (demo, stored in this browser).</p>
+                    <button onClick={() => navigate('/listings')} className="bg-primary text-white px-6 py-2 rounded-lg hover:bg-orange-600 transition-colors">
+                      Browse Materials
+                    </button>
+                  </div>
+                ) : (
+                  <div className="divide-y rounded-lg border">
+                    {orders.map(o => (
+                      <div key={o.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <div>
+                          <p className="font-semibold text-gray-900">{o.title}</p>
+                          <p className="text-sm text-gray-600">
+                            {o.qty} {o.unit}{o.truck ? ` · ${o.truck}` : ''} · {new Date(o.createdAt).toLocaleDateString('en-IN')}
+                          </p>
+                          <p className="font-mono text-xs text-gray-400">{o.id}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-bold text-primary">{formatINR(o.total)}</p>
+                          <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">🔒 {o.status}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Saved Tab */}
             {activeTab === 'saved' && (
               <div>
@@ -219,11 +305,7 @@ const Profile = () => {
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {savedListingsDetails.map(listing => (
                       <div key={listing.id} className="border rounded-lg overflow-hidden">
-                        <img
-                          src={listing.photos?.[0] || 'https://images.unsplash.com/photo-1511467687858-ff1cd6b3ff16?w=400'}
-                          alt={listing.title}
-                          className="w-full h-48 object-cover"
-                        />
+                        <SmartImage listing={listing} className="w-full h-48 object-cover" />
                         <div className="p-4">
                           <h3 className="font-semibold text-gray-900 mb-1">{listing.title}</h3>
                           <p className="text-sm text-gray-600 mb-2">{listing.materialType}</p>
@@ -261,6 +343,43 @@ const Profile = () => {
           </svg>
         </button>
       </div>
+
+      {checkout?.type === 'boost' && (
+        <CheckoutModal
+          title="Boost this listing"
+          subtitle={checkout.listing.title}
+          items={[{ label: 'Featured placement', note: `Top of results with an orange badge for ${PRICING.featuredDays} days`, amount: PRICING.featuredPrice }]}
+          total={PRICING.featuredPrice}
+          successTitle="Listing boosted"
+          successMessage={`${checkout.listing.title} is now Featured for ${PRICING.featuredDays} days and appears at the top of Browse.`}
+          onPaid={() => boostListing(checkout.listing.id)}
+          onClose={() => setCheckout(null)}
+        />
+      )}
+      {checkout?.type === 'verify' && (
+        <CheckoutModal
+          title="ReStack Verified inspection"
+          subtitle={checkout.listing.title}
+          items={[{ label: 'On-site quality inspection', note: 'An inspector visits and confirms grade and quantity. Earns the green Verified badge.', amount: PRICING.verifiedPrice }]}
+          total={PRICING.verifiedPrice}
+          successTitle="Inspection booked"
+          successMessage="In this demo the Verified badge is applied immediately. In production it appears after the inspector's visit."
+          onPaid={() => verifyListing(checkout.listing.id)}
+          onClose={() => setCheckout(null)}
+        />
+      )}
+      {checkout?.type === 'pro' && (
+        <CheckoutModal
+          title="Upgrade to Seller Pro"
+          subtitle="Billed monthly, cancel anytime"
+          items={[{ label: 'Seller Pro — 1 month', note: 'Unlimited listings, full analytics, priority support', amount: PRICING.sellerProMonthly }]}
+          total={PRICING.sellerProMonthly}
+          successTitle="Welcome to Seller Pro"
+          successMessage="Your analytics dashboard is fully unlocked."
+          onPaid={() => { setIsPro(true); setActiveTab('analytics') }}
+          onClose={() => setCheckout(null)}
+        />
+      )}
 
       {/* Mark as Sold Modal */}
       {showSoldModal && selectedListing && (

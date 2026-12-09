@@ -1,5 +1,18 @@
-import { createContext, useContext, useState, useEffect } from 'react'
+import { createContext, useContext, useState, useEffect, useMemo } from 'react'
 import { supabase } from '../utils/supabaseClient'
+import { PRICING, isFuture } from '../utils/monetization'
+
+const loadJSON = (key, fallback) => {
+  try {
+    const v = localStorage.getItem(key)
+    return v ? JSON.parse(v) : fallback
+  } catch {
+    return fallback
+  }
+}
+const saveJSON = (key, value) => {
+  try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage unavailable */ }
+}
 
 export const AppContext = createContext()
 
@@ -15,6 +28,53 @@ export const AppProvider = ({ children }) => {
   const [currentUser, setCurrentUserState] = useState(null)
   const [savedListings, setSavedListings] = useState([])
   const [loading, setLoading] = useState(true)
+
+  // Monetization demo state (persisted in this browser only)
+  const [boosts, setBoosts] = useState(() => loadJSON('restack_boosts', {}))       // { listingId: expiryISO }
+  const [verifiedIds, setVerifiedIds] = useState(() => loadJSON('restack_verified', {})) // { listingId: true }
+  const [orders, setOrders] = useState(() => loadJSON('restack_orders', []))
+  const [isPro, setIsPro] = useState(() => loadJSON('restack_pro', false))
+
+  useEffect(() => saveJSON('restack_boosts', boosts), [boosts])
+  useEffect(() => saveJSON('restack_verified', verifiedIds), [verifiedIds])
+  useEffect(() => saveJSON('restack_orders', orders), [orders])
+  useEffect(() => saveJSON('restack_pro', isPro), [isPro])
+
+  // Demo badges: the best-rated active listings show Featured / ReStack Verified so the
+  // revenue model is visible on sample data. Real purchases (below) add to these.
+  const demoBadges = useMemo(() => {
+    const ranked = listings
+      .filter(l => l.status === 'active')
+      .sort((a, b) => (b.sellerRating || 0) - (a.sellerRating || 0) || String(a.id).localeCompare(String(b.id)))
+    return {
+      featured: new Set(ranked.slice(0, 2).map(l => l.id)),
+      verified: new Set(ranked.slice(2, 5).filter(l => l.grade !== 'C').map(l => l.id)),
+    }
+  }, [listings])
+
+  const isFeatured = (l) =>
+    isFuture(boosts[l.id]) || isFuture(l.featuredUntil) || demoBadges.featured.has(l.id)
+  const isVerified = (l) =>
+    !!verifiedIds[l.id] || !!l.restackVerified || demoBadges.verified.has(l.id)
+  const isBoosted = (l) => isFuture(boosts[l.id])
+  const boostDaysLeft = (l) =>
+    isFuture(boosts[l.id]) ? Math.ceil((new Date(boosts[l.id]) - Date.now()) / 86400000) : 0
+
+  const boostListing = (id) => {
+    const expiry = new Date(Date.now() + PRICING.featuredDays * 86400000).toISOString()
+    setBoosts(prev => ({ ...prev, [id]: expiry }))
+  }
+  const verifyListing = (id) => setVerifiedIds(prev => ({ ...prev, [id]: true }))
+  const placeOrder = (order) => {
+    const full = {
+      id: 'RS-' + Math.random().toString(36).slice(2, 8).toUpperCase(),
+      createdAt: new Date().toISOString(),
+      status: 'In escrow',
+      ...order,
+    }
+    setOrders(prev => [full, ...prev])
+    return full
+  }
 
   // Helper: convert Supabase snake_case listing to your camelCase format
   const formatListing = (l) => ({
@@ -47,6 +107,13 @@ export const AppProvider = ({ children }) => {
     status: l.status,
     postedAt: l.posted_at,
     expiresAt: l.expires_at,
+    // Fields the UI already reads but were never mapped (undefined if the column doesn't exist)
+    seller_id: l.seller_id,
+    subCategory: l.sub_category,
+    marketPrice: l.market_price,
+    distanceKm: l.distance_km,
+    featuredUntil: l.featured_until,
+    restackVerified: l.restack_verified,
   })
 
   // Helper: convert Supabase requirement to camelCase
@@ -265,6 +332,17 @@ export const AppProvider = ({ children }) => {
     setCurrentUser,
     getUserListings,
     getSavedListingsData,
+    // monetization demo
+    orders,
+    isPro,
+    setIsPro,
+    isFeatured,
+    isVerified,
+    isBoosted,
+    boostDaysLeft,
+    boostListing,
+    verifyListing,
+    placeOrder,
   }
 
   return (

@@ -4,9 +4,14 @@ import { AppContext } from '../context/AppContext'
 import MapView from '../components/MapView'
 import useUserLocation from '../hooks/useUserLocation'
 import { calculateDistance } from '../utils/distance'
+import SmartImage from '../components/SmartImage'
+import ImpactStrip from '../components/ImpactStrip'
+import HowItWorks from '../components/HowItWorks'
+import { estimateKg } from '../utils/materialWeights'
+import { FeaturedRibbon, VerifiedBadge } from '../components/ListingBadges'
 
 const Home = () => {
-  const { listings } = useContext(AppContext)
+  const { listings, isFeatured, isVerified } = useContext(AppContext)
   const navigate = useNavigate()
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedFilter, setSelectedFilter] = useState('')
@@ -59,8 +64,11 @@ const Home = () => {
   })
 
   // Nearby = sorted by live distance, top 6
+  // Featured (paid) listings are pinned to the top, then nearest first
   const nearbyMaterials = [...filteredListings]
-    .sort((a, b) => (a.liveDistance ?? Infinity) - (b.liveDistance ?? Infinity))
+    .sort((a, b) =>
+      (isFeatured(b) - isFeatured(a)) ||
+      (a.liveDistance ?? Infinity) - (b.liveDistance ?? Infinity))
     .slice(0, 6)
 
   const mapItems = filteredListings.map(l => ({
@@ -148,12 +156,14 @@ const Home = () => {
             <div className="flex items-center gap-2">
               <span className="text-orange-500 text-xl">♻️</span>
               <span className="font-medium text-gray-900">
-                {listings.reduce((acc, l) => acc + (l.wasteDiverted || 0), 0).toFixed(0)} kg waste diverted
+                {Math.round(listings.reduce((acc, l) => acc + estimateKg(l), 0)).toLocaleString('en-IN')} kg of material available for reuse
               </span>
             </div>
           </div>
         </div>
       </div>
+
+      <ImpactStrip />
 
       {/* Nearby Materials Section */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -199,16 +209,15 @@ const Home = () => {
                 className="bg-white border rounded-xl overflow-hidden cursor-pointer hover:shadow-md transition-shadow"
               >
                 <div className="relative">
-                  <img
-                    src={material.photos[0]}
-                    alt={material.title}
-                    className="w-full h-48 object-cover"
-                  />
-                  {material.urgent && (
-                    <span className="absolute top-2 left-2 bg-red-500 text-white px-2 py-1 rounded text-xs font-semibold">
-                      🔴 Urgent
-                    </span>
-                  )}
+                  <SmartImage listing={material} className="w-full h-48 object-cover" />
+                  <div className="absolute top-2 left-2 flex flex-col items-start gap-1">
+                    {isFeatured(material) && <FeaturedRibbon />}
+                    {material.urgent && (
+                      <span className="bg-red-500 text-white px-2 py-1 rounded text-xs font-semibold">
+                        🔴 Urgent
+                      </span>
+                    )}
+                  </div>
                   <span className={`absolute top-2 right-2 px-2 py-1 rounded text-xs font-semibold ${getGradeBadgeColor(material.grade)}`}>
                     Grade {material.grade}
                   </span>
@@ -227,9 +236,12 @@ const Home = () => {
                     <span className="text-gray-700">{material.sellerName}</span>
                     <span>⭐ {material.sellerRating}</span>
                   </div>
-                  {material.phoneVerified && (
-                    <span className="text-green-600 text-xs">✅ Verified Seller</span>
-                  )}
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {isVerified(material) && <VerifiedBadge />}
+                    {material.phoneVerified && (
+                      <span className="text-green-600 text-xs">✅ Verified Seller</span>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
@@ -261,30 +273,7 @@ const Home = () => {
         </div>
       </div>
 
-      {/* How It Works */}
-      <div className="bg-gray-50 py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl font-bold text-gray-900 mb-4">How It Works</h2>
-            <p className="text-lg text-gray-600">Get construction materials in 3 simple steps</p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-8">
-            {[
-              { step: '1', title: 'Search Nearby', desc: 'Browse thousands of construction materials available in your area' },
-              { step: '2', title: 'Contact Seller', desc: 'Connect directly with suppliers via WhatsApp or phone to negotiate prices' },
-              { step: '3', title: 'Pick Up & Save', desc: 'Arrange pickup or delivery and save money on quality construction materials' },
-            ].map(({ step, title, desc }) => (
-              <div key={step} className="text-center">
-                <div className="bg-primary w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <span className="text-white text-2xl font-bold">{step}</span>
-                </div>
-                <h3 className="text-xl font-semibold mb-2">{title}</h3>
-                <p className="text-gray-600">{desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      <HowItWorks />
     </div>
   )
 }

@@ -4,9 +4,11 @@ import { AppContext } from '../context/AppContext';
 import MapView from '../components/MapView';
 import useUserLocation from '../hooks/useUserLocation';
 import { calculateDistance } from '../utils/distance';
+import SmartImage from '../components/SmartImage';
+import { FeaturedRibbon, VerifiedBadge } from '../components/ListingBadges';
 
 export default function Listings() {
-  const { listings } = useContext(AppContext);
+  const { listings, isFeatured, isVerified } = useContext(AppContext);
   const navigate = useNavigate();
   const { location: userLocation, permissionDenied } = useUserLocation();
 
@@ -15,6 +17,7 @@ export default function Listings() {
   const [distanceFilter, setDistanceFilter] = useState('any');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [urgentOnly, setUrgentOnly] = useState(false);
+  const [rsVerifiedOnly, setRsVerifiedOnly] = useState(false);
   const [view, setView] = useState('list'); // 'list' | 'map'
   const [sortBy, setSortBy] = useState('nearest'); // 'nearest' | range values | 'recency'
 
@@ -39,11 +42,15 @@ export default function Listings() {
     const matchDistance = distanceFilter === 'any' || l.liveDistance == null || l.liveDistance <= parseInt(distanceFilter);
     const matchVerified = !verifiedOnly || l.phoneVerified;
     const matchUrgent = !urgentOnly || l.urgent;
-    return matchSearch && matchGrade && matchDistance && matchVerified && matchUrgent;
+    const matchRsVerified = !rsVerifiedOnly || isVerified(l);
+    return matchSearch && matchGrade && matchDistance && matchVerified && matchUrgent && matchRsVerified;
   });
 
   // Sort by distance range selector
+  // Featured (paid) listings are always pinned to the top
   const sorted = [...filtered].sort((a, b) => {
+    const f = isFeatured(b) - isFeatured(a);
+    if (f) return f;
     if (sortBy === 'recency') return new Date(b.postedAt) - new Date(a.postedAt);
     return (a.liveDistance ?? Infinity) - (b.liveDistance ?? Infinity);
   });
@@ -133,6 +140,10 @@ export default function Listings() {
               <input type="checkbox" checked={verifiedOnly} onChange={() => setVerifiedOnly(!verifiedOnly)} />
               Verified only
             </label>
+            <label className="flex items-center gap-2 text-sm mb-1 cursor-pointer">
+              <input type="checkbox" checked={rsVerifiedOnly} onChange={() => setRsVerifiedOnly(!rsVerifiedOnly)} />
+              ReStack Verified
+            </label>
 
             <p className="font-semibold text-sm mt-3 mb-1">Availability</p>
             <label className="flex items-center gap-2 text-sm mb-1 cursor-pointer">
@@ -141,7 +152,7 @@ export default function Listings() {
             </label>
 
             <button
-              onClick={() => { setGradeFilter([]); setDistanceFilter('any'); setVerifiedOnly(false); setUrgentOnly(false); }}
+              onClick={() => { setGradeFilter([]); setDistanceFilter('any'); setVerifiedOnly(false); setUrgentOnly(false); setRsVerifiedOnly(false); }}
               className="mt-4 w-full text-sm text-orange-500 border border-orange-500 rounded-lg py-1"
             >
               Clear Filters
@@ -165,7 +176,10 @@ export default function Listings() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {sorted.map(listing => (
                 <div key={listing.id} onClick={() => navigate('/listing/' + listing.id)} className="border rounded-xl p-4 cursor-pointer hover:shadow-md">
-                  <img src={listing.photos[0]} alt={listing.title} className="w-full h-40 object-cover rounded-lg mb-3" />
+                  <div className="relative mb-3">
+                    <SmartImage listing={listing} className="w-full h-40 object-cover rounded-lg" />
+                    {isFeatured(listing) && <FeaturedRibbon className="absolute top-2 left-2" />}
+                  </div>
                   <div className="flex justify-between items-start mb-1">
                     <h2 className="font-bold text-lg">{listing.title}</h2>
                     <span className={`text-xs px-2 py-1 rounded-full font-bold ${listing.grade === 'A' ? 'bg-green-100 text-green-700' : listing.grade === 'B' ? 'bg-yellow-100 text-yellow-700' : 'bg-red-100 text-red-700'}`}>
@@ -179,7 +193,10 @@ export default function Listings() {
                     {listing.location} · 📍 {listing.liveDistance != null ? listing.liveDistance.toFixed(1) : listing.distanceKm} km away
                   </p>
                   <p className="text-sm">⭐ {listing.sellerRating} ({listing.sellerTotalDeals} deals)</p>
-                  {listing.phoneVerified && <span style={{color:'green', fontSize:'0.8rem'}}>✅ Verified</span>}
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    {isVerified(listing) && <VerifiedBadge />}
+                    {listing.phoneVerified && <span style={{color:'green', fontSize:'0.8rem'}}>✅ Verified</span>}
+                  </div>
                 </div>
               ))}
             </div>
