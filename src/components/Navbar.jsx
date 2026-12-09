@@ -54,6 +54,9 @@ const Navbar = () => {
             <Link to="/listings" className="text-gray-700 hover:text-primary transition-colors">
               Browse
             </Link>
+            <Link to="/pricing" className="text-gray-700 hover:text-primary transition-colors">
+              Pricing
+            </Link>
             <Link to="/post" className="bg-primary text-white px-4 py-2 rounded-lg hover:bg-orange-600 transition-colors">
               Post Material
             </Link>
@@ -141,6 +144,13 @@ const Navbar = () => {
                 onClick={() => setIsMenuOpen(false)}
               >
                 Browse
+              </Link>
+              <Link
+                to="/pricing"
+                className="block px-3 py-2 text-gray-700 hover:text-primary hover:bg-gray-50 rounded-md"
+                onClick={() => setIsMenuOpen(false)}
+              >
+                Pricing
               </Link>
               <Link
                 to="/profile"
